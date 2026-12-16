@@ -1,0 +1,61 @@
+{
+  "name": "mcc-retreat-reg",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "db:migrate": "node --env-file=.env.local --import tsx scripts/migrate.ts",
+    "db:seed": "node --env-file=.env.local --import tsx scripts/seed.ts",
+    "backup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup.ps1",
+    "local:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-setup.ps1",
+    "pretest": "node --env-file=.env.local --import tsx scripts/manage-db.ts testing",
+    "db:prepare": "node --env-file=.env.local --import tsx scripts/manage-db.ts",
+    "test:performance": "node scripts/test-task.mjs",
+    "test:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restore-check.ps1",
+    "report:scheduled": "node --env-file=.env.local --import tsx scripts/run-scheduled.ts",
+    "evaluate:matching": "node --import tsx scripts/evaluate-matching.ts",
+    "lint": "eslint .",
+    "format": "prettier --write src/**/*.{ts,tsx,css} scripts/*.{ts,mjs} tests/**/*.{ts,tsx} *.ts *.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@google/genai": "3.10.0",
+    "bcryptjs": "3.0.3",
+    "fuse.js": "7.5.0",
+    "lucide-react": "1.93.0",
+    "natural": "8.2.6",
+    "next": "16.5.2",
+    "next-auth": "5.0.0-beta.32",
+    "node-cron": "4.6.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3",
+    "winston": "3.19.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/natural": "5.1.5",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.2",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  },
+  "type": "module"
+}
