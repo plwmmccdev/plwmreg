@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { hostedConnection } from "../src/lib/hosted-tls";
 const url = process.env.DATABASE_URL;
 const hosted = process.argv.includes("--hosted");
 if (hosted) {
@@ -36,8 +37,7 @@ if (hosted) {
 )
   throw new Error("Use a dedicated local REG database URL.");
 const pool = new Pool({
-  connectionString: url,
-  ...(hosted ? { ssl: { rejectUnauthorized: true } } : {}),
+  ...(hosted && url ? hostedConnection(url) : { connectionString: url }),
 });
 const client = await pool.connect();
 try {

@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { hostedConnection } from "../src/lib/hosted-tls";
 import { hash } from "bcryptjs";
 import { z } from "zod";
 const url = process.env.DATABASE_URL,
@@ -25,8 +26,7 @@ if (
 )
   throw Error("Verified TLS is required.");
 const pool = new Pool({
-  connectionString: url,
-  ssl: { rejectUnauthorized: true },
+  ...hostedConnection(url),
 });
 const c = await pool.connect();
 try {

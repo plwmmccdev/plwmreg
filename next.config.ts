@@ -3,6 +3,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   serverExternalPackages: ["pg", "natural"],
+  outputFileTracingIncludes: { "/**": ["./src/certs/supabase-root.crt"] },
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
   async headers() {
     return [

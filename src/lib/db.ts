@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from "pg";
+import { hostedConnection } from "./hosted-tls";
 const globalDb = globalThis as unknown as { regPool?: Pool };
 const hosted = !!process.env.REG_HOSTED_ORIGIN;
 if (hosted && process.env.DATABASE_URL) {
@@ -12,8 +13,9 @@ if (hosted && process.env.DATABASE_URL) {
 export const pool =
   globalDb.regPool ??
   new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ...(hosted ? { ssl: { rejectUnauthorized: true } } : {}),
+    ...(hosted && process.env.DATABASE_URL
+      ? hostedConnection(process.env.DATABASE_URL)
+      : { connectionString: process.env.DATABASE_URL }),
     max: hosted ? 1 : 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,

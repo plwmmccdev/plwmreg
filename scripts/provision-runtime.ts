@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { hostedConnection } from "../src/lib/hosted-tls";
 import { readFile } from "node:fs/promises";
 const url = process.env.DATABASE_URL,
   password = process.env.REG_RUNTIME_PASSWORD;
@@ -26,8 +27,7 @@ if (
 )
   throw Error("Verified TLS is required.");
 const pool = new Pool({
-  connectionString: url,
-  ssl: { rejectUnauthorized: true },
+  ...hostedConnection(url),
 });
 const c = await pool.connect();
 try {
