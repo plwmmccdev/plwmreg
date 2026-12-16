@@ -30,6 +30,8 @@ import {
   type Row,
 } from "./workspace-types";
 import Overview from "./overview";
+import { ParticipantProfile } from "./participant-profile";
+import { LodgingPlan } from "./lodging-plan";
 import { ImportMapper, type SheetInfo, type Mapping } from "./import-mapper";
 type Spec = {
   derive?: (key: string, v: Record<string, string>) => Record<string, string>;
@@ -101,6 +103,23 @@ const field = (
 ): Field => ({ key, label, type, options, required });
 const roleOptions = roles.map((r) => ({ value: r, label: roleNames[r] }));
 const reportList = [
+  ["removals", "Removal history", "Reasons and staff responsible for removals"],
+  [
+    "goals",
+    "Registration goals",
+    "Church targets compared with registration and attendance",
+  ],
+  [
+    "demographics",
+    "Demographic matrix",
+    "Confirmed counts by gender and category",
+  ],
+  ["membership", "Membership breakdown", "Member and newcomer headcounts"],
+  [
+    "collections",
+    "Collection reconciliation",
+    "Cash and bank collections by church and charge component",
+  ],
   [
     "headcount",
     "Confirmed headcount",
@@ -168,10 +187,26 @@ export default function Stations({
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [page, setPage] = useState(0);
+  const [filters, setFilters] = useState<Record<string, string>>(
+    (): Record<string, string> =>
+      view === "production" &&
+      ["printing", "prep", "distribution"].includes(role)
+        ? {
+            production:
+              role === "printing"
+                ? "exported"
+                : role === "prep"
+                  ? "printed"
+                  : "prepared",
+          }
+        : {},
+  );
   const [extra, setExtra] = useState(initialExtra || "");
   const [spec, setSpec] = useState<Spec>();
   const [toast, setToast] = useState("");
   const [detail, setDetail] = useState<Row>();
+  const [profile, setProfile] = useState<Row>();
+  const [lodgingPlan, setLodgingPlan] = useState<Row>();
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [mapping, setMapping] = useState<{
@@ -194,6 +229,11 @@ export default function Stations({
         search: term,
         page: String(page),
         extra,
+        filters: JSON.stringify(
+          Object.fromEntries(
+            Object.entries(filters).filter(([, v]) => v !== ""),
+          ),
+        ),
       });
       const v = await api<Row>("/api/ops?" + q);
       setData(v);
@@ -203,7 +243,7 @@ export default function Stations({
     } finally {
       setLoading(false);
     }
-  }, [view, batch, term, page, extra]);
+  }, [view, batch, term, page, extra, filters]);
   useEffect(() => {
     setLoading(true);
     refresh();
@@ -554,6 +594,7 @@ export default function Stations({
     }
   }
   function paymentForm(id: string, kind: "payment" | "voucher") {
+    const operationId = crypto.randomUUID();
     if (kind === "payment")
       form(
         "Record collection",
@@ -576,6 +617,7 @@ export default function Stations({
         async (v) => {
           await action("payment", {
             id,
+            operationId,
             ...v,
             amount: Number(v.amount),
             reason: v.reason || undefined,
@@ -596,6 +638,7 @@ export default function Stations({
         async (v) => {
           await action("voucher", {
             id,
+            operationId,
             ...v,
             amount: Number(v.amount),
             reason: v.reason || undefined,
@@ -726,33 +769,112 @@ export default function Stations({
           : undefined,
     );
   }
-  function statusForm() {
+  function editConfig(kind: string, r: Row) {
+    const fields: Field[] =
+      kind === "areaUpdate"
+        ? [
+            field("name", "Area name"),
+            field("type", "Area type", "select", opts(["Lodging", "Tent"])),
+            field(
+              "gender",
+              "Gender restriction",
+              "select",
+              opts(["Male", "Female", "Mixed"]),
+            ),
+            field("capacity", "Capacity", "number"),
+            field("active", "Availability", "select", [
+              { value: "true", label: "Active" },
+              { value: "false", label: "Disabled" },
+            ]),
+          ]
+        : kind === "batchUpdate"
+          ? [
+              field("start", "Start date", "date"),
+              field("end", "End date", "date"),
+              field("capacity", "Capacity", "number"),
+            ]
+          : [field("name", "Name")];
+    const initial: Record<string, string> = {
+      name: r.name || "",
+      type: r.type || "",
+      gender: r.gender || "",
+      capacity: String(r.capacity || ""),
+      active: String(r.active ?? true),
+      start: String(r.start_date || "").slice(0, 10),
+      end: String(r.end_date || "").slice(0, 10),
+    };
     form(
-      "Change batch status",
-      [
-        field(
-          "status",
-          "New status",
-          "select",
-          opts([
-            "draft",
-            "open",
-            "preparation",
-            "live",
-            "reconciliation",
-            "closed",
-            "archived",
-          ]),
-        ),
-        field("reason", "Reason", "textarea"),
-      ],
+      "Edit " + kind.replace("Update", ""),
+      fields,
       async (v) => {
-        await action("batchStatus", v);
+        await action("setup", {
+          kind,
+          id: r.id,
+          ...v,
+          ...(kind === "areaUpdate" ? { active: v.active === "true" } : {}),
+        });
         await reloadBoot();
       },
-      { status: current?.status || "draft" },
-      "Closing requires all attendance to be resolved.",
+      initial,
     );
+  }
+  async function statusForm() {
+    try {
+      const checks = await api<{
+        blockers: Record<string, number>;
+        warnings: Record<string, number>;
+      }>("/api/closure?batch=" + batch);
+      const describe = (items: Record<string, number>) =>
+        Object.entries(items)
+          .filter(([, n]) => n > 0)
+          .map(([k, n]) => k.replaceAll("_", " ") + ": " + n)
+          .join("; ") || "None";
+      form(
+        "Change batch status",
+        [
+          field(
+            "status",
+            "New status",
+            "select",
+            opts([
+              "draft",
+              "open",
+              "preparation",
+              "live",
+              "reconciliation",
+              "closed",
+              "archived",
+            ]),
+          ),
+          field("reason", "Reason", "textarea"),
+          field(
+            "acknowledge",
+            "Acknowledge outstanding warnings when closing",
+            "select",
+            [
+              { value: "false", label: "No" },
+              { value: "true", label: "Yes" },
+            ],
+          ),
+        ],
+        async (v) => {
+          await action("batchStatus", {
+            status: v.status,
+            reason: v.reason,
+            acknowledge: v.acknowledge === "true",
+          });
+          await reloadBoot();
+        },
+        { status: current?.status || "draft", acknowledge: "false" },
+        "Blocking issues: " +
+          describe(checks.blockers) +
+          ". Warnings: " +
+          describe(checks.warnings) +
+          ". Closing saves headcount and billing snapshots.",
+      );
+    } catch (e) {
+      setToast((e as Error).message);
+    }
   }
   function userForm(r?: Row) {
     const fields = r
@@ -1069,8 +1191,37 @@ export default function Stations({
               Stubs
             </button>
           )}
+          {r.item_id &&
+            ((role === "printing" && r.stage === "exported") ||
+              (role === "prep" && r.stage === "printed") ||
+              (role === "distribution" && r.stage === "prepared")) && (
+              <button
+                className="text-btn"
+                onClick={() =>
+                  form(
+                    "Record material issue",
+                    [
+                      field(
+                        "kind",
+                        "Issue",
+                        "select",
+                        opts(["damaged", "incomplete"]),
+                      ),
+                      field("reason", "Details", "textarea"),
+                    ],
+                    async (v) => {
+                      await action("productionIssue", { id: r.item_id, ...v });
+                    },
+                  )
+                }
+              >
+                Report issue
+              </button>
+            )}
           {role === "printing" &&
-            ["printed", "prepared", "released"].includes(r.stage) && (
+            ["printed", "prepared", "released", "cancelled"].includes(
+              r.stage,
+            ) && (
               <button className="text-btn" onClick={() => reprintForm(r)}>
                 Reprint
               </button>
@@ -1118,6 +1269,18 @@ export default function Stations({
                   <Upload size={17} /> Upload workbook
                 </button>
               )}
+              {view === "lodging" && role === "lodging" && (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    api<Row>("/api/lodging-plan?batch=" + batch)
+                      .then(setLodgingPlan)
+                      .catch((e) => setToast(e.message))
+                  }
+                >
+                  Plan unassigned lodging
+                </button>
+              )}
               {view === "attendance" && role === "receiving" && (
                 <button
                   className="primary"
@@ -1151,8 +1314,139 @@ export default function Stations({
           )}
           {data && (
             <>
+              {data.metrics && (
+                <section
+                  className="metric-grid station-metrics"
+                  aria-label="Batch station totals"
+                >
+                  {Object.entries(data.metrics as Record<string, number>).map(
+                    ([k, v]) => (
+                      <div className="metric" key={k}>
+                        <div className="metric-sub">
+                          {k.replaceAll("_", " ")}
+                        </div>
+                        <div className="metric-value">
+                          {Number(v).toLocaleString()}
+                        </div>
+                      </div>
+                    ),
+                  )}
+                </section>
+              )}
               {searchable && (
                 <section className="panel station-panel">
+                  <details className="participant-filters">
+                    <summary>Filters and sorting</summary>
+                    <div className="filter-grid">
+                      {[
+                        [
+                          "church",
+                          "Church",
+                          boot.churches.map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                          })),
+                        ],
+                        [
+                          "district",
+                          "District",
+                          boot.districts.map((d) => ({
+                            value: d.id,
+                            label: d.church + " · " + d.name,
+                          })),
+                        ],
+                        ["group", "Cell group", groupOptions],
+                        ["gender", "Gender", opts(["Male", "Female"])],
+                        [
+                          "membership",
+                          "Membership",
+                          opts(["Member", "Newcomer"]),
+                        ],
+                        ["category", "Category", opts(categories)],
+                        [
+                          "attendance",
+                          "Attendance",
+                          opts(["pending", "present", "absent"]),
+                        ],
+                        [
+                          "lodging",
+                          "Lodging",
+                          opts(["assigned", "unassigned", "Stay Out"]),
+                        ],
+                        [
+                          "production",
+                          "Production",
+                          opts([
+                            "none",
+                            "exported",
+                            "printed",
+                            "prepared",
+                            "released",
+                          ]),
+                        ],
+                        ...(["overall", "payment", "encoding"].includes(role)
+                          ? [
+                              [
+                                "payment",
+                                "Payment",
+                                opts([
+                                  "Paid",
+                                  "Partial",
+                                  "Unpaid",
+                                  "No fee due",
+                                ]),
+                              ],
+                            ]
+                          : []),
+                        [
+                          "sort",
+                          "Sort by",
+                          opts([
+                            "name",
+                            "church",
+                            "category",
+                            "membership",
+                            "attendance",
+                            "created",
+                          ]),
+                        ],
+                        ["direction", "Order", opts(["asc", "desc"])],
+                      ].map(([key, label, options]) => (
+                        <label key={String(key)}>
+                          {String(label)}
+                          <select
+                            aria-label={String(label)}
+                            value={filters[String(key)] || ""}
+                            onChange={(e) => {
+                              setFilters((f) => ({
+                                ...f,
+                                [String(key)]: e.target.value,
+                              }));
+                              setPage(0);
+                            }}
+                          >
+                            <option value="">Default / all</option>
+                            {(
+                              options as { value: string; label: string }[]
+                            ).map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                      <button
+                        className="secondary compact"
+                        onClick={() => {
+                          setFilters({});
+                          setPage(0);
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    </div>
+                  </details>
                   <div className="table-toolbar">
                     <div className="search-box">
                       <Search size={18} />
@@ -1314,7 +1608,26 @@ export default function Stations({
                                 </td>
                               )}
                               <td>
-                                <strong>{r.name}</strong>
+                                {role !== "dev" ? (
+                                  <button
+                                    className="text-btn"
+                                    onClick={() =>
+                                      api<Row>(
+                                        "/api/profile?" +
+                                          new URLSearchParams({
+                                            id: r.id,
+                                            batch,
+                                          }),
+                                      )
+                                        .then(setProfile)
+                                        .catch((e) => setToast(e.message))
+                                    }
+                                  >
+                                    {r.name}
+                                  </button>
+                                ) : (
+                                  <strong>{r.name}</strong>
+                                )}
                                 {r.walkin && (
                                   <small className="cell-sub">Walk-in</small>
                                 )}
@@ -1406,6 +1719,48 @@ export default function Stations({
                         Next <ChevronRight size={16} />
                       </button>
                     </div>
+                  </div>
+                </section>
+              )}
+              {view === "imports" && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Church submission progress</h2>
+                      <p>Expected churches for this batch</p>
+                    </div>
+                  </div>
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Church</th>
+                          <th>Target</th>
+                          <th>Submissions</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(data.expected || []).map((c: Row) => (
+                          <tr key={c.name}>
+                            <td>{c.name}</td>
+                            <td>{c.target}</td>
+                            <td>{c.submissions}</td>
+                            <td>
+                              <Badge
+                                value={
+                                  c.committed
+                                    ? "committed"
+                                    : c.submissions
+                                      ? "review"
+                                      : "pending"
+                                }
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </section>
               )}
@@ -1567,68 +1922,62 @@ export default function Stations({
                         </tr>
                       </thead>
                       <tbody>
-                        {(data.rows || [])
-                          .slice(page * 50, (page + 1) * 50)
-                          .map((r: Row) => (
-                            <tr key={r.id}>
-                              <td>
-                                <strong>{r.data?.name}</strong>
-                                <small className="cell-sub">
-                                  Row {r.row_number} · {r.filename}
-                                </small>
-                              </td>
-                              <td>
-                                {(r.issues || []).map((i: Row, j: number) => (
-                                  <div className="finding" key={j}>
-                                    {i.message}
-                                    {i.score !== undefined
-                                      ? " (" + i.score + "%)"
-                                      : ""}
-                                  </div>
-                                ))}
-                              </td>
-                              <td>
-                                <Badge value={r.decision} />
-                              </td>
-                              <td>
-                                <div className="row-actions">
-                                  {role === "encoding" &&
-                                    r.state === "review" && (
-                                      <>
-                                        <button
-                                          className="text-btn"
-                                          onClick={() =>
-                                            reviewForm(r, "accept")
-                                          }
-                                        >
-                                          Review / accept
-                                        </button>
-                                        <button
-                                          className="text-btn"
-                                          onClick={() => reviewForm(r, "skip")}
-                                        >
-                                          Skip
-                                        </button>
-                                        {(r.issues || []).some((i: Row) =>
-                                          /^[0-9a-f-]{36}$/i.test(
-                                            i.candidate || "",
-                                          ),
-                                        ) && (
-                                          <button
-                                            className="text-btn"
-                                            onClick={() =>
-                                              reviewForm(r, "link")
-                                            }
-                                          >
-                                            Link
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
+                        {(data.rows || []).map((r: Row) => (
+                          <tr key={r.id}>
+                            <td>
+                              <strong>{r.data?.name}</strong>
+                              <small className="cell-sub">
+                                Row {r.row_number} · {r.filename}
+                              </small>
+                            </td>
+                            <td>
+                              {(r.issues || []).map((i: Row, j: number) => (
+                                <div className="finding" key={j}>
+                                  {i.message}
+                                  {i.score !== undefined
+                                    ? " (" + i.score + "%)"
+                                    : ""}
                                 </div>
-                              </td>
-                            </tr>
-                          ))}
+                              ))}
+                            </td>
+                            <td>
+                              <Badge value={r.decision} />
+                            </td>
+                            <td>
+                              <div className="row-actions">
+                                {role === "encoding" &&
+                                  r.state === "review" && (
+                                    <>
+                                      <button
+                                        className="text-btn"
+                                        onClick={() => reviewForm(r, "accept")}
+                                      >
+                                        Review / accept
+                                      </button>
+                                      <button
+                                        className="text-btn"
+                                        onClick={() => reviewForm(r, "skip")}
+                                      >
+                                        Skip
+                                      </button>
+                                      {(r.issues || []).some((i: Row) =>
+                                        /^[0-9a-f-]{36}$/i.test(
+                                          i.candidate || "",
+                                        ),
+                                      ) && (
+                                        <button
+                                          className="text-btn"
+                                          onClick={() => reviewForm(r, "link")}
+                                        >
+                                          Link
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                     {!data.rows?.length && (
@@ -1677,7 +2026,7 @@ export default function Stations({
                       </button>
                       <button
                         className="secondary compact"
-                        disabled={(page + 1) * 50 >= (data.rows || []).length}
+                        disabled={(page + 1) * 50 >= Number(data.total || 0)}
                         onClick={() => setPage((p) => p + 1)}
                       >
                         Next
@@ -1765,6 +2114,25 @@ export default function Stations({
               )}
               {view === "setup" && (
                 <>
+                  {current && (
+                    <div className="row-actions">
+                      <button
+                        className="secondary compact"
+                        onClick={() => editConfig("batchUpdate", current)}
+                      >
+                        Edit selected batch
+                      </button>
+                      {boot.churches.map((c) => (
+                        <button
+                          key={c.id}
+                          className="text-btn"
+                          onClick={() => editConfig("churchUpdate", c)}
+                        >
+                          Edit {c.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="setup-grid">
                     {[
                       "settings",
@@ -1839,6 +2207,14 @@ export default function Stations({
                               <td>{r.type}</td>
                               <td>{r.gender}</td>
                               <td>{r.capacity}</td>
+                              <td>
+                                <button
+                                  className="text-btn"
+                                  onClick={() => editConfig("areaUpdate", r)}
+                                >
+                                  Edit
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1881,10 +2257,28 @@ export default function Stations({
                         <h2>Districts and cell groups</h2>
                       </div>
                     </div>
+                    {boot.districts.map((d) => (
+                      <div className="snapshot-row" key={d.id}>
+                        <strong>{d.name}</strong>
+                        <span>{d.church}</span>
+                        <button
+                          className="text-btn"
+                          onClick={() => editConfig("districtUpdate", d)}
+                        >
+                          Edit district
+                        </button>
+                      </div>
+                    ))}
                     {boot.groups.map((g) => (
                       <div className="snapshot-row" key={g.id}>
                         <strong>{g.name}</strong>
                         <span>{g.district_name}</span>
+                        <button
+                          className="text-btn"
+                          onClick={() => editConfig("groupUpdate", g)}
+                        >
+                          Edit
+                        </button>
                       </div>
                     ))}
                   </section>
@@ -1969,6 +2363,21 @@ export default function Stations({
           onSubmit={spec.submit}
         />
       )}
+      {lodgingPlan && (
+        <LodgingPlan
+          plan={lodgingPlan as any}
+          onClose={() => setLodgingPlan(undefined)}
+          onConfirm={async (items) => {
+            await action("assignBulk", { items });
+          }}
+        />
+      )}
+      {profile && (
+        <ParticipantProfile
+          data={profile}
+          onClose={() => setProfile(undefined)}
+        />
+      )}
       {detail && (
         <DetailPanel
           canEdit={role === "payment"}
@@ -1979,6 +2388,31 @@ export default function Stations({
           reverse={(id: string) => {
             setDetail(undefined);
             reasonAction("reversePayment", id, "Reverse payment entry");
+          }}
+          allocate={(id: string) => {
+            const operationId = crypto.randomUUID();
+            setDetail(undefined);
+            form(
+              "Allocate imported payment",
+              [
+                field(
+                  "component",
+                  "Apply to",
+                  "select",
+                  opts(["registration", "transport"]),
+                ),
+                field(
+                  "method",
+                  "Collection method",
+                  "select",
+                  opts(["cash", "bank", "unspecified"]),
+                ),
+                field("reason", "Allocation reason", "textarea"),
+              ],
+              async (v) => {
+                await action("allocatePayment", { id, operationId, ...v });
+              },
+            );
           }}
           review={(id: string, state: string) => {
             setDetail(undefined);
@@ -2004,6 +2438,7 @@ function DetailPanel({
   payment,
   voucher,
   reverse,
+  allocate,
   review,
   canEdit,
 }: {
@@ -2013,6 +2448,7 @@ function DetailPanel({
   payment: () => void;
   voucher: () => void;
   reverse: (id: string) => void;
+  allocate: (id: string) => void;
   review: (id: string, state: string) => void;
 }) {
   return (
@@ -2050,6 +2486,11 @@ function DetailPanel({
               {p.component} · {p.method}
             </span>
             <strong>{money(p.amount)}</strong>
+            {canEdit && !p.reversed_at && p.component === "unallocated" && (
+              <button className="text-btn" onClick={() => allocate(p.id)}>
+                Allocate
+              </button>
+            )}
             {p.reversed_at ? (
               <Badge value="reversed" />
             ) : canEdit ? (

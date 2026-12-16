@@ -2,14 +2,43 @@ import { Pool } from "pg";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 const url = process.env.DATABASE_URL;
-if (
+const hosted = process.argv.includes("--hosted");
+if (hosted) {
+  if (
+    !url ||
+    !process.env.REG_HOSTED_ORIGIN?.startsWith("https://") ||
+    process.env.REG_LOCAL_TEST_ACCESS === "1"
+  )
+    throw Error(
+      "Hosted migration requires an HTTPS origin and disabled local test access.",
+    );
+  const target = new URL(url);
+  if (
+    target.searchParams.has("sslmode") &&
+    target.searchParams.get("sslmode") !== "verify-full"
+  )
+    throw Error("Use verified TLS for hosted migrations.");
+  if (
+    !["postgres:", "postgresql:"].includes(target.protocol) ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
+    !process.env.REG_MIGRATION_DATABASE_NAME ||
+    decodeURIComponent(target.pathname.slice(1)) !==
+      process.env.REG_MIGRATION_DATABASE_NAME
+  )
+    throw Error(
+      "Confirm the remote database name in REG_MIGRATION_DATABASE_NAME.",
+    );
+} else if (
   !url ||
   !/^postgresql:\/\/reg_app:[a-f0-9]+@127\.0\.0\.1:55432\/reg_(development|testing|demo|uat)$/.test(
     url,
   )
 )
   throw new Error("Use a dedicated local REG database URL.");
-const pool = new Pool({ connectionString: url });
+const pool = new Pool({
+  connectionString: url,
+  ...(hosted ? { ssl: { rejectUnauthorized: true } } : {}),
+});
 const client = await pool.connect();
 try {
   await client.query("BEGIN");

@@ -19,9 +19,13 @@
     "test:performance": "node scripts/test-task.mjs",
     "test:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restore-check.ps1",
     "report:scheduled": "node --env-file=.env.local --import tsx scripts/run-scheduled.ts",
+    "test:import-scale": "node --import tsx scripts/test-import-scale.ts",
     "evaluate:matching": "node --import tsx scripts/evaluate-matching.ts",
     "lint": "eslint .",
-    "format": "prettier --write src/**/*.{ts,tsx,css} scripts/*.{ts,mjs} tests/**/*.{ts,tsx} *.ts *.mjs"
+    "format": "prettier --write src/**/*.{ts,tsx,css} scripts/*.{ts,mjs} tests/**/*.{ts,tsx} *.ts *.mjs",
+    "db:migrate:hosted": "node --import tsx scripts/migrate.ts --hosted",
+    "deploy:check": "node --import tsx scripts/deploy-check.ts",
+    "test:auth": "playwright test --config playwright.auth.config.ts"
   },
   "engines": {
     "node": ">=22"

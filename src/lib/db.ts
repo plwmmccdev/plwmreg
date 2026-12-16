@@ -1,9 +1,19 @@
 import { Pool, type PoolClient } from "pg";
 const globalDb = globalThis as unknown as { regPool?: Pool };
+const hosted = !!process.env.REG_HOSTED_ORIGIN;
+if (hosted && process.env.DATABASE_URL) {
+  const url = new URL(process.env.DATABASE_URL);
+  if (
+    url.searchParams.has("sslmode") &&
+    url.searchParams.get("sslmode") !== "verify-full"
+  )
+    throw new Error("Hosted database must use certificate verification.");
+}
 export const pool =
   globalDb.regPool ??
   new Pool({
     connectionString: process.env.DATABASE_URL,
+    ...(hosted ? { ssl: { rejectUnauthorized: true } } : {}),
     max: 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,

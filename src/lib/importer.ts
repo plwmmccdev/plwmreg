@@ -151,6 +151,10 @@ export function parseWorkbook(buffer: Buffer, options?: WorkbookMapping) {
       "No registration header found. Required columns are Full Name, Gender, Group and Membership.",
     );
   const ws = wb.Sheets[chosen.sheet];
+  if (ws["!fullref"] && XLSX.utils.decode_range(ws["!fullref"]).e.r >= 4001)
+    throw Error(
+      "Workbook exceeds the 4,000-row import limit. Split the sheet before importing.",
+    );
   const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, {
     header: 1,
     raw: true,
@@ -171,13 +175,33 @@ export function parseWorkbook(buffer: Buffer, options?: WorkbookMapping) {
       get = (k: string) =>
         chosen!.map[k] === undefined ? "" : (row[chosen!.map[k]] ?? "");
     const name = String(get("name")).trim();
+    // Ignore truly empty rows and template formulas, but retain incomplete records.
+    const populated = Object.entries(chosen.map).some(([key, col]) => {
+      const cell = ws[XLSX.utils.encode_cell({ r: i, c: col })];
+      if (cell?.f) return false;
+      const value = get(key);
+      return typeof value === "string"
+        ? value.trim() !== "" && !value.startsWith("=")
+        : Number(value) !== 0;
+    });
     if (
-      !name ||
-      name.startsWith("=") ||
+      !populated ||
       /^(total|grand total|full name|registrant name)$/i.test(name)
     )
       continue;
     const issues: Issue[] = [];
+    if (!name)
+      issues.push({
+        kind: "validation",
+        severity: "error",
+        message: "Full name is required.",
+      });
+    if (name.startsWith("="))
+      issues.push({
+        kind: "formula",
+        severity: "error",
+        message: "Participant names cannot be formulas.",
+      });
     const nameCell = ws[XLSX.utils.encode_cell({ r: i, c: chosen.map.name })];
     if (nameCell?.f)
       issues.push({
@@ -257,58 +281,107 @@ export function findDuplicates(
       normalized: normalizedName(name),
     })),
   ];
-  const fuse = new Fuse(pool, {
-    keys: ["normalized"],
-    threshold,
-    ignoreLocation: true,
-    includeScore: true,
+  const exact = new Map<string, number[]>(),
+    grams = new Map<string, number[]>();
+  const tokens = (n: string) => {
+    const padded = " " + n + " ";
+    const out = new Set<string>();
+    for (let i = 0; i < padded.length - 2; i++) out.add(padded.slice(i, i + 3));
+    return [...out];
+  };
+  pool.forEach((p, i) => {
+    const e = exact.get(p.normalized) || [];
+    e.push(i);
+    exact.set(p.normalized, e);
+    for (const g of tokens(p.normalized)) {
+      const list = grams.get(g) || [];
+      list.push(i);
+      grams.set(g, list);
+    }
   });
+  const full =
+    pool.length <= 300
+      ? new Fuse(pool, {
+          keys: ["normalized"],
+          threshold,
+          ignoreLocation: true,
+          includeScore: true,
+        })
+      : null;
   return incoming.map((name, i) => {
     const n = normalizedName(name),
       context = contexts[i];
-    return fuse
-      .search(n, { limit: 8 })
-      .filter(
-        (r) =>
-          r.item.id !== "row:" + i &&
-          (!r.item.id.startsWith("row:") || Number(r.item.id.slice(4)) < i),
-      )
-      .slice(0, 3)
-      .map((r) => {
-        const distance = LevenshteinDistance(n, r.item.normalized),
-          score =
-            1 - distance / Math.max(n.length, r.item.normalized.length, 1);
-        const details: string[] = [];
-        if (context?.church_id && r.item.church_id)
-          details.push(
-            context.church_id === r.item.church_id
-              ? "same church"
-              : "different church",
-          );
-        if (
-          context?.gender &&
-          r.item.gender &&
-          context.gender !== r.item.gender
+    if (!n) return [];
+    const eligible = (idx: number) => idx < existing.length + i;
+    const identical = (exact.get(n) || []).filter(eligible).slice(0, 3);
+    let candidates: typeof pool;
+    if (identical.length) candidates = identical.map((idx) => pool[idx]);
+    else if (full)
+      candidates = full
+        .search(n, { limit: 16 })
+        .map((r) => r.item)
+        .filter(
+          (p) =>
+            p.id !== "row:" + i &&
+            (!p.id.startsWith("row:") || Number(p.id.slice(4)) < i),
         )
-          details.push("different gender");
-        if (
-          context?.category &&
-          r.item.category &&
-          context.category !== r.item.category
-        )
-          details.push("different category");
-        return {
-          kind: "duplicate",
-          severity: "warning",
-          message:
-            (score === 1 ? "Exact name" : "Similar name") +
-            ": " +
-            r.item.name +
-            (details.length ? " · " + details.join(", ") : ""),
-          score: Math.round(score * 100),
-          candidate: r.item.id,
-        };
+        .slice(0, 3);
+    else {
+      const hits = new Map<number, number>();
+      for (const gram of tokens(n)) {
+        const posting = grams.get(gram) || [];
+        // Very common grams add little discrimination.
+        if (posting.length > Math.max(500, pool.length * 0.2)) continue;
+        for (const idx of posting)
+          if (eligible(idx)) hits.set(idx, (hits.get(idx) || 0) + 1);
+      }
+      const shortlist = [...hits]
+        .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+        .slice(0, 150)
+        .map(([idx]) => pool[idx]);
+      const f = new Fuse(shortlist, {
+        keys: ["normalized"],
+        threshold,
+        ignoreLocation: true,
+        includeScore: true,
       });
+      candidates = f.search(n, { limit: 3 }).map((r) => r.item);
+    }
+    return candidates.map((candidate) => {
+      const distance = LevenshteinDistance(n, candidate.normalized),
+        score =
+          1 - distance / Math.max(n.length, candidate.normalized.length, 1);
+      const details: string[] = [];
+      if (context?.church_id && candidate.church_id)
+        details.push(
+          context.church_id === candidate.church_id
+            ? "same church"
+            : "different church",
+        );
+      if (
+        context?.gender &&
+        candidate.gender &&
+        context.gender !== candidate.gender
+      )
+        details.push("different gender");
+      if (
+        context?.category &&
+        candidate.category &&
+        context.category !== candidate.category
+      )
+        details.push("different category");
+      return {
+        kind: "duplicate",
+        severity: "warning" as const,
+        message:
+          (score === 1 ? "Exact name" : "Similar name") +
+          ": " +
+          candidate.name +
+          (details.length ? " · " + details.join(", ") : ""),
+        score: Math.round(score * 100),
+        candidate: candidate.id,
+      };
+    });
   });
 }
 const findingSchema = z
@@ -319,38 +392,117 @@ const findingSchema = z
       explanation: z.string().max(400),
     }),
   )
-  .max(100);
+  .max(1000);
+export type AnomalyContext = {
+  fees?: {
+    category: string;
+    membership: string;
+    registration: string | number;
+    transport: string | number;
+  }[];
+  previous?: Record<string, unknown>[];
+};
+export function ruleAnomalies(
+  rows: { data: Record<string, unknown> }[],
+  context: AnomalyContext = {},
+) {
+  const findings: { row: number; category: string; explanation: string }[] = [];
+  const add = (row: number, category: string, explanation: string) =>
+    findings.push({ row, category, explanation });
+  rows.forEach(({ data: d }, i) => {
+    const fee = context.fees?.find(
+      (f) => f.category === d.category && f.membership === d.membership,
+    );
+    if (
+      fee &&
+      ((Number(d.registration) > 0 &&
+        Number(d.registration) !== Number(fee.registration)) ||
+        (Number(d.transport) > 0 &&
+          Number(d.transport) !== Number(fee.transport)))
+    )
+      add(
+        i,
+        "fee review",
+        "Submitted charges differ from the configured fee schedule. Verify the exception.",
+      );
+    if (
+      (d.category === "Men's" && d.gender === "Female") ||
+      (d.category === "Women's" && d.gender === "Male")
+    )
+      add(
+        i,
+        "category review",
+        "Gender and group label differ. Confirm the intended category.",
+      );
+    if (
+      Number(d.imported_paid) >
+      Number(d.registration || 0) + Number(d.transport || 0)
+    )
+      add(
+        i,
+        "payment review",
+        "Reported payment exceeds the submitted charges. Reconcile before allocation.",
+      );
+  });
+  if (rows.length >= 20) {
+    const newcomers = rows.filter(
+      (r) => r.data.membership === "Newcomer",
+    ).length;
+    if (newcomers / rows.length > 0.85 || newcomers / rows.length < 0.05)
+      add(
+        0,
+        "membership distribution",
+        "Unusual member/newcomer distribution (" +
+          newcomers +
+          " of " +
+          rows.length +
+          "). Confirm the church submission.",
+      );
+    const counts = new Map<string, number>();
+    rows.forEach((r) => {
+      const k = String(r.data.category);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    if (counts.size === 1)
+      add(
+        0,
+        "category distribution",
+        "All rows use the same category. Verify the group mapping.",
+      );
+  }
+  if (
+    context.previous?.length &&
+    Math.abs(rows.length - context.previous.length) >=
+      Math.max(10, context.previous.length * 0.25)
+  )
+    add(
+      0,
+      "revision volume",
+      "Revised list size differs substantially from the previous submission. Review additions and removals.",
+    );
+  return findings.slice(0, 1000);
+}
 export async function analyzeAnomalies(
   rows: { data: Record<string, unknown> }[],
+  context: AnomalyContext = {},
 ) {
   const minimized = rows.map((r, i) => ({
     row: i,
     category: r.data.category,
+    gender: r.data.gender,
     membership: r.data.membership,
     registration: r.data.registration,
     transport: r.data.transport,
   }));
-  const rules = minimized.flatMap((r) =>
-    r.membership === "Newcomer" &&
-    Number(r.registration) > 0 &&
-    Number(r.registration) !== 200
-      ? [
-          {
-            row: r.row,
-            category: "fee review",
-            explanation:
-              "Newcomer fee differs from the reference amount. Confirm the batch fee schedule.",
-          },
-        ]
-      : [],
-  );
+  const rules = ruleAnomalies(rows, context);
   if (process.env.REG_AI_MODE !== "gemini")
     return { provider: "simulation", state: "complete", findings: rules };
   if (!process.env.GEMINI_API_KEY || !process.env.GEMINI_MODEL)
     return { provider: "gemini", state: "unavailable", findings: rules };
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const findings: unknown[] = [];
+    const findings: { row: number; category: string; explanation: string }[] =
+      [];
     for (let start = 0; start < minimized.length; start += 200) {
       const response = await ai.models.generateContent({
         model: process.env.GEMINI_MODEL,
@@ -359,12 +511,17 @@ export async function analyzeAnomalies(
           JSON.stringify(minimized.slice(start, start + 200)),
         config: { responseMimeType: "application/json" },
       });
-      findings.push(...findingSchema.parse(JSON.parse(response.text || "[]")));
+      const part = findingSchema.parse(JSON.parse(response.text || "[]"));
+      findings.push(
+        ...part.filter(
+          (f) => f.row >= start && f.row < Math.min(start + 200, rows.length),
+        ),
+      );
     }
     return {
       provider: "gemini",
       state: "complete",
-      findings: findingSchema.parse(findings),
+      findings: [...rules, ...findings].slice(0, 1000),
     };
   } catch {
     return { provider: "gemini", state: "unavailable", findings: rules };

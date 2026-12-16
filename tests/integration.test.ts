@@ -48,7 +48,13 @@ describe("local database workflows", () => {
     await perform("payment", actor, {
       action: "payment",
       batch,
-      data: { id, component: "registration", method: "cash", amount: 100 },
+      data: {
+        operationId: randomUUID(),
+        id,
+        component: "registration",
+        method: "cash",
+        amount: 100,
+      },
     });
     await perform("payment", actor, {
       action: "voucher",

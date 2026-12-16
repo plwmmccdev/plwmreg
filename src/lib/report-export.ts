@@ -18,11 +18,31 @@ const financial = [
   "transportation_balance",
   "total_balance",
 ];
-const counts = ["registered", "confirmed", "absent", "pending", "walkins"];
+const counts = [
+  "registered",
+  "confirmed",
+  "absent",
+  "pending",
+  "walkins",
+  "target",
+];
 export function reportFile(rows: Record<string, unknown>[], kind: ReportKind) {
   const finance = ["billing", "payments", "exceptions"].includes(kind);
-  const tally = ["headcount", "kitchen", "tally"].includes(kind);
-  const fields = finance ? financial : tally ? counts : [];
+  const tally = [
+    "headcount",
+    "kitchen",
+    "tally",
+    "demographics",
+    "membership",
+    "goals",
+  ].includes(kind);
+  const fields = finance
+    ? financial
+    : tally
+      ? counts
+      : kind === "collections"
+        ? ["amount", "entries"]
+        : [];
   const normalized: Record<string, unknown>[] = rows.map((r) => ({
     ...r,
     ...Object.fromEntries(
@@ -39,6 +59,29 @@ export function reportFile(rows: Record<string, unknown>[], kind: ReportKind) {
       : {}),
   }));
   const wb = XLSX.read(makeWorkbook(normalized, kind), { type: "buffer" });
+  if (["tally", "demographics", "membership", "kitchen"].includes(kind)) {
+    const matrix = new Map<string, Record<string, unknown>>();
+    for (const r of normalized) {
+      const key = String(r.church) + "|" + String(r.cell_group || "");
+      let row = matrix.get(key);
+      if (!row) {
+        row = {
+          church: r.church,
+          district: r.district || "",
+          cell_group: r.cell_group || "",
+        };
+        matrix.set(key, row);
+      }
+      const col = [r.gender, r.category, r.membership].join(" / ");
+      row[col] = Number(row[col] || 0) + Number(r.confirmed || 0);
+      row.confirmed = Number(row.confirmed || 0) + Number(r.confirmed || 0);
+    }
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet([...matrix.values()]),
+      "Confirmed matrix",
+    );
+  }
   if (fields.length) {
     const allFields = finance ? [...fields, "newcomer_payment"] : fields;
     const sums = new Map<string, Record<string, unknown>>();

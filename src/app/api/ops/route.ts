@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireUser, sameOrigin, readJson, failure, json } from "@/lib/http";
 import { bootstrap, listView } from "@/lib/views";
 import { perform } from "@/lib/actions";
+import { participantFiltersSchema } from "@/lib/participant-filters";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
@@ -22,6 +23,15 @@ export async function GET(req: Request) {
       .parse(q.get("page") || 0);
     const extra = q.get("extra") || "";
     if (extra) z.string().uuid().parse(extra);
+    let filterInput: unknown = {};
+    if (q.get("filters")) {
+      try {
+        filterInput = JSON.parse(q.get("filters")!);
+      } catch {
+        throw new Error("Invalid filter JSON");
+      }
+    }
+    const filters = participantFiltersSchema.parse(filterInput);
     return json(
       await listView(
         u.role,
@@ -30,6 +40,7 @@ export async function GET(req: Request) {
         (q.get("search") || "").slice(0, 120),
         page,
         extra,
+        filters,
       ),
     );
   } catch (e) {

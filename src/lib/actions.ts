@@ -15,6 +15,9 @@ import {
   commitImport,
 } from "./import-service";
 import type { PoolClient } from "pg";
+import { closureChecks, validateClosure } from "./closure";
+import { reportRows } from "./reports";
+import { confirmLodgingPlan } from "./lodging-plan";
 const id = z.string().uuid(),
   reason = z.string().trim().min(3).max(500);
 const amount = z.coerce
@@ -66,11 +69,19 @@ const schemas: Record<string, z.ZodType> = {
     reason: reason.optional(),
   }),
   payment: z.object({
+    operationId: id,
     id,
     component: z.enum(["registration", "transport", "unallocated"]),
     method: z.enum(["cash", "bank", "unspecified"]),
     amount,
     reason: reason.optional(),
+  }),
+  allocatePayment: z.object({
+    operationId: id,
+    id,
+    component: z.enum(["registration", "transport"]),
+    method: z.enum(["cash", "bank", "unspecified"]),
+    reason,
   }),
   reversePayment: z.object({ id, reason }),
   voucher: z.object({
@@ -85,6 +96,12 @@ const schemas: Record<string, z.ZodType> = {
     reason,
   }),
   assign: z.object({ id, area: id.nullable(), reason: reason.optional() }),
+  assignBulk: z.object({
+    items: z
+      .array(z.object({ id, area: id }))
+      .min(1)
+      .max(4000),
+  }),
   exportProduction: z
     .object({
       ids: z.array(id).min(1).max(4000).optional(),
@@ -98,6 +115,11 @@ const schemas: Record<string, z.ZodType> = {
       "Select participants or export all eligible.",
     ),
   reprint: z.object({ id, reason }),
+  productionIssue: z.object({
+    id,
+    kind: z.enum(["damaged", "incomplete"]),
+    reason,
+  }),
   productionStage: z
     .object({
       ids: z.array(id).min(1).max(4000).optional(),
@@ -122,6 +144,37 @@ const schemas: Record<string, z.ZodType> = {
     password: z.string().min(12).max(200).optional(),
   }),
   setup: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("areaUpdate"),
+      id,
+      name: z.string().trim().min(1).max(100),
+      type: z.enum(["Lodging", "Tent"]),
+      gender: z.enum(["Male", "Female", "Mixed"]),
+      capacity: z.coerce.number().int().positive(),
+      active: z.boolean(),
+    }),
+    z.object({
+      kind: z.literal("churchUpdate"),
+      id,
+      name: z.string().trim().min(2).max(150),
+    }),
+    z.object({
+      kind: z.literal("batchUpdate"),
+      id,
+      start: z.string().date(),
+      end: z.string().date(),
+      capacity: z.coerce.number().int().positive().max(100000),
+    }),
+    z.object({
+      kind: z.literal("groupUpdate"),
+      id,
+      name: z.string().trim().min(1).max(100),
+    }),
+    z.object({
+      kind: z.literal("districtUpdate"),
+      id,
+      name: z.string().trim().min(1).max(100),
+    }),
     z.object({
       kind: z.literal("settings"),
       organization: z.string().trim().min(2).max(120),
@@ -176,6 +229,7 @@ const schemas: Record<string, z.ZodType> = {
     }),
   ]),
   batchStatus: z.object({
+    acknowledge: z.boolean().optional(),
     status: z.enum([
       "draft",
       "open",
@@ -350,8 +404,29 @@ export async function perform(
             batch,
             {
               reason: d.reason,
-              previousFees: [a.registration, a.transport],
-              fees: [d.data.registration, d.data.transport],
+              before: {
+                name: a.name,
+                gender: a.gender,
+                category: a.category,
+                membership: a.membership,
+                church_id: a.church_id,
+                cell_group_id: a.cell_group_id,
+                lodging_pref: a.lodging_pref,
+                registration: a.registration,
+                transport: a.transport,
+              },
+              after: {
+                name: d.data.name,
+                gender: d.data.gender,
+                category: d.data.category,
+                membership: d.data.membership,
+                church_id: d.church,
+                cell_group_id: d.data.cell_group_id,
+                lodging_pref: d.data.lodging_pref,
+                registration: d.data.registration,
+                transport: d.data.transport,
+              },
+              notesChanged: (a.notes || null) !== (d.data.notes || null),
             },
           );
         } else {
@@ -479,27 +554,90 @@ export async function perform(
         }
         break;
       }
-      case "payment": {
-        const d = schemas.payment.parse(raw) as {
+      case "payment":
+      case "allocatePayment": {
+        const d = schemas[action].parse(raw) as {
+          operationId: string;
           id: string;
           component: string;
           method: string;
-          amount: number;
+          amount?: number;
           reason?: string;
         };
-        const a = await attendeeLock(c, d.id, batch);
-        active(a);
-        const p = (
+        const existing = (
           await c.query(
-            "INSERT INTO payment_entries(attendee_id,component,method,amount,actor,reason) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
-            [d.id, d.component, d.method, d.amount, actor, d.reason || null],
+            "SELECT p.*,a.batch_id FROM payment_entries p JOIN attendees a ON a.id=p.attendee_id WHERE operation_id=$1",
+            [d.operationId],
           )
         ).rows[0];
-        await audit(c, actor, "payment", "payment_entry", p.id, batch, {
-          attendee: d.id,
+        if (existing) {
+          const same =
+            existing.batch_id === batch &&
+            existing.component === d.component &&
+            existing.method === d.method &&
+            (existing.reason || null) === (d.reason || null) &&
+            (action === "payment"
+              ? existing.attendee_id === d.id &&
+                Number(existing.amount) === d.amount &&
+                !existing.source_entry_id
+              : existing.source_entry_id === d.id);
+          if (!same)
+            throw new AppError(
+              409,
+              "This operation identifier was already used for different payment data.",
+            );
+          result.id = existing.id;
+          result.replayed = true;
+          break;
+        }
+        let attendeeId = d.id,
+          amountValue = d.amount,
+          source: string | null = null;
+        if (action === "allocatePayment") {
+          const p = requireValue(
+            (
+              await c.query(
+                "SELECT p.*,a.batch_id FROM payment_entries p JOIN attendees a ON a.id=p.attendee_id WHERE p.id=$1 AND a.batch_id=$2 FOR UPDATE OF p",
+                [d.id, batch],
+              )
+            ).rows[0],
+          );
+          if (p.component !== "unallocated" || p.reversed_at)
+            throw new AppError(
+              409,
+              "Only an active unallocated payment can be allocated.",
+            );
+          attendeeId = p.attendee_id;
+          amountValue = Number(p.amount);
+          source = p.id;
+        }
+        active(await attendeeLock(c, attendeeId, batch));
+        if (source)
+          await c.query(
+            "UPDATE payment_entries SET reversed_at=now(),reversal_reason=$2 WHERE id=$1",
+            [source, d.reason],
+          );
+        const p = (
+          await c.query(
+            "INSERT INTO payment_entries(attendee_id,component,method,amount,actor,reason,operation_id,source_entry_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+            [
+              attendeeId,
+              d.component,
+              d.method,
+              amountValue,
+              actor,
+              d.reason || null,
+              d.operationId,
+              source,
+            ],
+          )
+        ).rows[0];
+        await audit(c, actor, action, "payment_entry", p.id, batch, {
+          attendee: attendeeId,
           component: d.component,
-          amount: d.amount,
+          amount: amountValue,
           method: d.method,
+          source,
         });
         result.id = p.id;
         break;
@@ -590,6 +728,16 @@ export async function perform(
           state: d.state,
           reason: d.reason,
         });
+        break;
+      }
+      case "assignBulk": {
+        const d = schemas.assignBulk.parse(raw) as {
+          items: { id: string; area: string }[];
+        };
+        Object.assign(
+          result,
+          await confirmLodgingPlan(c, batch, d.items, actor),
+        );
         break;
       }
       case "assign": {
@@ -741,6 +889,46 @@ export async function perform(
         result.job = job;
         break;
       }
+      case "productionIssue": {
+        const d = schemas.productionIssue.parse(raw) as {
+          id: string;
+          kind: string;
+          reason: string;
+        };
+        const item = requireValue(
+          (
+            await c.query(
+              "SELECT p.*,a.batch_id FROM production_items p JOIN attendees a ON a.id=p.attendee_id WHERE p.id=$1 AND a.batch_id=$2 FOR UPDATE OF p",
+              [d.id, batch],
+            )
+          ).rows[0],
+        );
+        const allowed: Record<string, string> = {
+          printing: "exported",
+          prep: "printed",
+          distribution: "prepared",
+        };
+        if (item.stage !== allowed[role])
+          throw new AppError(409, "This bundle is not at your station.");
+        await c.query(
+          "UPDATE production_items SET stage='cancelled',updated_by=$2,updated_at=now(),reason=$3 WHERE id=$1",
+          [d.id, actor, d.reason],
+        );
+        await c.query(
+          "INSERT INTO production_events(item_id,stage,actor,reason) VALUES($1,'cancelled',$2,$3)",
+          [d.id, actor, d.kind + ": " + d.reason],
+        );
+        await audit(
+          c,
+          actor,
+          "production_issue",
+          "production_item",
+          d.id,
+          batch,
+          { kind: d.kind, reason: d.reason },
+        );
+        break;
+      }
       case "productionStage": {
         const d = schemas.productionStage.parse(raw) as {
           ids?: string[];
@@ -851,6 +1039,87 @@ export async function perform(
         if (!batch && ["participation", "area", "fee"].includes(d.kind))
           throw new AppError(400, "Create and select a batch first.");
         switch (d.kind) {
+          case "areaUpdate": {
+            if (!batch) throw new AppError(400, "Select a batch first.");
+            await writableBatch(c, batch);
+            const area = requireValue(
+              (
+                await c.query(
+                  "SELECT * FROM lodging_areas WHERE id=$1 AND batch_id=$2 FOR UPDATE",
+                  [d.id, batch],
+                )
+              ).rows[0],
+            );
+            const occupants = (
+              await c.query(
+                "SELECT a.gender,a.lodging_pref FROM lodging_assignments x JOIN attendees a ON a.id=x.attendee_id WHERE x.area_id=$1 AND x.ended_at IS NULL",
+                [d.id],
+              )
+            ).rows;
+            if (
+              occupants.length > d.capacity ||
+              (!d.active && occupants.length > 0) ||
+              occupants.some(
+                (o) =>
+                  o.lodging_pref !== d.type ||
+                  (d.gender !== "Mixed" && o.gender !== d.gender),
+              )
+            )
+              throw new AppError(
+                409,
+                "Existing assignments conflict with these area settings. Transfer occupants first.",
+              );
+            await c.query(
+              "UPDATE lodging_areas SET name=$2,type=$3,gender=$4,capacity=$5,active=$6 WHERE id=$1",
+              [area.id, d.name, d.type, d.gender, d.capacity, d.active],
+            );
+            break;
+          }
+          case "churchUpdate":
+            await c.query("UPDATE churches SET name=$2 WHERE id=$1", [
+              d.id,
+              d.name,
+            ]);
+            break;
+          case "batchUpdate": {
+            const b = requireValue(
+              (
+                await c.query("SELECT * FROM batches WHERE id=$1 FOR UPDATE", [
+                  d.id,
+                ])
+              ).rows[0],
+            );
+            if (["closed", "archived"].includes(b.status))
+              throw new AppError(409, "Reopen the batch before editing.");
+            const n = (
+              await c.query(
+                "SELECT count(*)::int n FROM attendees WHERE batch_id=$1 AND status='active'",
+                [d.id],
+              )
+            ).rows[0].n;
+            if (n > d.capacity)
+              throw new AppError(
+                409,
+                "Capacity is below the active registration count.",
+              );
+            await c.query(
+              "UPDATE batches SET start_date=$2,end_date=$3,capacity=$4 WHERE id=$1",
+              [d.id, d.start, d.end, d.capacity],
+            );
+            break;
+          }
+          case "groupUpdate":
+            await c.query("UPDATE cell_groups SET name=$2 WHERE id=$1", [
+              d.id,
+              d.name,
+            ]);
+            break;
+          case "districtUpdate":
+            await c.query("UPDATE districts SET name=$2 WHERE id=$1", [
+              d.id,
+              d.name,
+            ]);
+            break;
           case "settings":
             await c.query(
               "UPDATE system_settings SET organization_name=$1,duplicate_threshold=$2,refresh_seconds=$3,updated_at=now() WHERE singleton",
@@ -909,6 +1178,7 @@ export async function perform(
         const d = schemas.batchStatus.parse(raw) as {
           status: string;
           reason: string;
+          acknowledge?: boolean;
         };
         const b = requireValue(
           (
@@ -919,18 +1189,34 @@ export async function perform(
         );
         if (["closed", "archived"].includes(b.status) && role !== "dev")
           throw new AppError(403, "A Dev Admin must reopen a closed batch.");
-        if (d.status === "closed") {
-          const pending = (
+        if (
+          d.status === "archived" &&
+          b.status !== "closed" &&
+          b.status !== "archived"
+        )
+          throw new AppError(
+            409,
+            "Close and reconcile the batch before archiving.",
+          );
+        if (d.status === "closed" && b.status !== "closed") {
+          const checks = await closureChecks(batch, c);
+          validateClosure(checks, !!d.acknowledge);
+          for (const kind of ["headcount", "billing"] as const) {
+            const data = await reportRows(c, batch, kind);
             await c.query(
-              "SELECT count(*)::int n FROM attendees WHERE batch_id=$1 AND status='active' AND attendance='pending'",
-              [batch],
-            )
-          ).rows[0].n;
-          if (pending)
-            throw new AppError(
-              409,
-              "Resolve pending attendance before closing the batch.",
+              "INSERT INTO report_snapshots(batch_id,kind,data,actor) VALUES($1,$2,$3,$4)",
+              [batch, kind, JSON.stringify(data), actor],
             );
+          }
+          await audit(
+            c,
+            actor,
+            "closure_reconciliation",
+            "batch",
+            batch,
+            batch,
+            { checks, acknowledged: !!d.acknowledge, reason: d.reason },
+          );
         }
         await c.query("UPDATE batches SET status=$2 WHERE id=$1", [
           batch,

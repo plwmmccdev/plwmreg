@@ -143,7 +143,24 @@ export async function prepareImport(
       membership: String(r.data.membership),
     })),
   );
-  const ai = await analyzeAnomalies(parsed.rows);
+  const feeContext = (
+    await pool.query(
+      "SELECT category,membership,registration,transport FROM fee_rules WHERE batch_id=$1",
+      [batch],
+    )
+  ).rows;
+  const previous = revises
+    ? (
+        await pool.query(
+          "SELECT r.data FROM import_rows r JOIN submissions s ON s.id=r.submission_id WHERE s.id=$1 AND s.batch_id=$2 AND s.church_id=$3 AND s.state='committed'",
+          [revises, batch, church],
+        )
+      ).rows.map((r) => r.data)
+    : [];
+  const ai = await analyzeAnomalies(parsed.rows, {
+    fees: feeContext,
+    previous,
+  });
   return transaction(async (c) => {
     await writableBatch(c, batch);
     await checkChurch(c, batch, church, group);
@@ -393,7 +410,13 @@ export async function retryAnalysis(id: string, actor: string) {
       [id],
     )
   ).rows;
-  const result = await analyzeAnomalies(rows);
+  const fees = (
+    await pool.query(
+      "SELECT category,membership,registration,transport FROM fee_rules WHERE batch_id=$1",
+      [s.batch_id],
+    )
+  ).rows;
+  const result = await analyzeAnomalies(rows, { fees });
   return transaction(async (c) => {
     await writableBatch(c, s.batch_id);
     if (

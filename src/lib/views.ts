@@ -1,4 +1,10 @@
 import { pool, AppError } from "./db";
+import { stationMetrics } from "./station-metrics";
+import {
+  participantConditions,
+  type ParticipantFilters,
+  participantFiltersSchema,
+} from "./participant-filters";
 import { canVisit, type Role } from "./domain";
 export async function bootstrap(role: Role) {
   const [b, c, g, d, settings] = await Promise.all([
@@ -90,6 +96,7 @@ export async function listView(
   search: string,
   page: number,
   extra: string,
+  filters: ParticipantFilters = participantFiltersSchema.parse({}),
 ) {
   if (!canVisit(role, view))
     throw new AppError(403, "This workspace is restricted to another role.");
@@ -155,7 +162,13 @@ export async function listView(
    LEFT JOIN import_rows ir ON ir.submission_id=s.id WHERE s.batch_id=$1 GROUP BY s.id,c.name ORDER BY s.created_at DESC`,
       [batch],
     );
-    return { rows: r.rows, total: r.rowCount };
+    const expected = (
+      await pool.query(
+        `SELECT c.name,bc.target,count(s.id)::int submissions,count(s.id) FILTER(WHERE s.state='committed')::int committed FROM batch_churches bc JOIN churches c ON c.id=bc.church_id LEFT JOIN submissions s ON s.batch_id=bc.batch_id AND s.church_id=c.id WHERE bc.batch_id=$1 GROUP BY c.name,bc.target ORDER BY c.name`,
+        [batch],
+      )
+    ).rows;
+    return { rows: r.rows, total: r.rowCount, expected };
   }
   if (view === "review") {
     const [subs, rows] = await Promise.all([
@@ -165,8 +178,8 @@ export async function listView(
       ),
       pool.query(
         `SELECT r.*,s.filename,s.state FROM import_rows r JOIN submissions s ON s.id=r.submission_id
-    WHERE s.batch_id=$1 AND ($2::uuid IS NULL OR s.id=$2) ORDER BY s.created_at DESC,r.row_number LIMIT 4000`,
-        [batch, extra || null],
+    WHERE s.batch_id=$1 AND ($2::uuid IS NULL OR s.id=$2) ORDER BY s.created_at DESC,r.row_number LIMIT 50 OFFSET $3`,
+        [batch, extra || null, page * 50],
       ),
     ]);
     const missing = (
@@ -175,7 +188,13 @@ export async function listView(
         [batch, extra || null],
       )
     ).rows;
-    return { submissions: subs.rows, rows: rows.rows, missing };
+    const total = (
+      await pool.query(
+        "SELECT count(*)::int n FROM import_rows r JOIN submissions s ON s.id=r.submission_id WHERE s.batch_id=$1 AND ($2::uuid IS NULL OR s.id=$2)",
+        [batch, extra || null],
+      )
+    ).rows[0].n;
+    return { submissions: subs.rows, rows: rows.rows, missing, total };
   }
   if (view === "reports")
     return {
@@ -217,23 +236,30 @@ export async function listView(
         ? `LEFT JOIN lodging_assignments x ON x.attendee_id=a.id AND x.ended_at IS NULL LEFT JOIN lodging_areas l ON l.id=x.area_id
   ` +
           (view === "production"
-            ? "LEFT JOIN LATERAL (SELECT * FROM production_items WHERE attendee_id=a.id AND stage<>'cancelled' ORDER BY updated_at DESC LIMIT 1) pitem ON true"
+            ? "LEFT JOIN LATERAL (SELECT * FROM production_items WHERE attendee_id=a.id ORDER BY updated_at DESC LIMIT 1) pitem ON true"
             : "")
         : "";
+  if (filters.payment && !["overall", "payment", "encoding"].includes(role))
+    throw new AppError(403, "Payment filter is restricted.");
+  const args: unknown[] = [batch, search];
+  const conditions = participantConditions(filters, args);
   const filter =
     `FROM attendees a JOIN churches c ON c.id=a.church_id LEFT JOIN cell_groups g ON g.id=a.cell_group_id ${joins}
  WHERE a.batch_id=$1 AND (a.name ILIKE '%'||$2||'%' OR c.name ILIKE '%'||$2||'%')` +
     ((view === "master" && role === "encoding") || view === "overrides"
       ? ""
-      : " AND a.status='active'");
+      : " AND a.status='active'") +
+    conditions.where;
   const [r, total] = await Promise.all([
     pool.query(
-      `SELECT a.id,a.name,a.gender,a.category,a.membership,a.attendance,a.status,a.walkin,a.version,a.church_id,c.name church,g.name cell_group ${selectExtra} ${filter} ORDER BY a.name,a.id LIMIT 50 OFFSET $3`,
-      [batch, search, page * 50],
+      `SELECT a.id,a.name,a.gender,a.category,a.membership,a.attendance,a.status,a.walkin,a.version,a.church_id,c.name church,g.name cell_group ${selectExtra} ${filter} ORDER BY ${conditions.order} LIMIT 50 OFFSET $${args.length + 1}`,
+      [...args, page * 50],
     ),
-    pool.query(`SELECT count(*)::int total ${filter}`, [batch, search]),
+    pool.query(`SELECT count(*)::int total ${filter}`, args),
   ]);
-  const extraData: Record<string, unknown> = {};
+  const extraData: Record<string, unknown> = {
+    metrics: await stationMetrics(batch, view),
+  };
   if (view === "lodging") extraData.areas = (await overview(batch)).areas;
   return { rows: r.rows, total: total.rows[0].total, ...extraData };
 }

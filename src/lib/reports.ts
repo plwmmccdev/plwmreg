@@ -11,6 +11,11 @@ export const reportKinds = [
   "kitchen",
   "tally",
   "exceptions",
+  "removals",
+  "goals",
+  "demographics",
+  "membership",
+  "collections",
 ] as const;
 export type ReportKind = (typeof reportKinds)[number];
 const finance = `LEFT JOIN LATERAL (
@@ -28,9 +33,19 @@ export async function reportRows(
   kind: ReportKind,
 ): Promise<Record<string, unknown>[]> {
   let sql = "";
-  if (kind === "master" || kind === "attendance")
+  if (kind === "removals")
+    sql = `SELECT a.name,c.name church,g.name cell_group,r.reason,r.created_at,u.name removed_by FROM removal_logs r JOIN attendees a ON a.id=r.attendee_id JOIN churches c ON c.id=a.church_id LEFT JOIN cell_groups g ON g.id=a.cell_group_id JOIN app_users u ON u.id=r.actor WHERE a.batch_id=$1 ORDER BY r.created_at DESC`;
+  else if (kind === "goals")
+    sql = `SELECT c.name church,bc.target,count(a.id) FILTER(WHERE a.status='active')::int registered,count(a.id) FILTER(WHERE a.status='active' AND a.attendance='present')::int confirmed FROM batch_churches bc JOIN churches c ON c.id=bc.church_id LEFT JOIN attendees a ON a.batch_id=bc.batch_id AND a.church_id=c.id WHERE bc.batch_id=$1 GROUP BY c.name,bc.target ORDER BY c.name`;
+  else if (kind === "collections")
+    sql = `SELECT c.name church,p.method,p.component,sum(p.amount) amount,count(*)::int entries FROM payment_entries p JOIN attendees a ON a.id=p.attendee_id JOIN churches c ON c.id=a.church_id WHERE a.batch_id=$1 AND p.reversed_at IS NULL GROUP BY c.name,p.method,p.component ORDER BY c.name,p.method,p.component`;
+  else if (kind === "master" || kind === "attendance")
     sql = `SELECT a.name,c.name church,d.name district,g.name cell_group,a.gender,a.category,a.membership,a.status,a.attendance,a.walkin,a.lodging_pref ${base} WHERE a.batch_id=$1 ORDER BY c.name,a.name`;
-  else if (kind === "headcount" || kind === "kitchen" || kind === "tally")
+  else if (
+    ["headcount", "kitchen", "tally", "demographics", "membership"].includes(
+      kind,
+    )
+  )
     sql = `SELECT c.name church,d.name district,g.name cell_group,a.gender,a.category,a.membership,
  count(*)::int registered,count(*) FILTER(WHERE a.attendance='present')::int confirmed,
  count(*) FILTER(WHERE a.attendance='absent')::int absent,count(*) FILTER(WHERE a.attendance='pending')::int pending,
