@@ -14,7 +14,7 @@ export const pool =
   new Pool({
     connectionString: process.env.DATABASE_URL,
     ...(hosted ? { ssl: { rejectUnauthorized: true } } : {}),
-    max: 10,
+    max: hosted ? 1 : 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
   });
