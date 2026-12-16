@@ -12,11 +12,11 @@
 | Next.js and PostgreSQL | Local application and dedicated cluster | Build, migrations and database tests |
 | Alpha and Beta | Automated tests and documented role scenarios | Alpha evidence available; real staff UAT pending |
 | Evaluation | Accuracy, correctness and usability procedures | Local tests available; participant feedback pending |
-| MCC implementation | Windows launchers and operational guides | Live adoption and official deployment pending |
+| MCC implementation | Windows launchers and operational guides | Vercel and Supabase deployed. Staff acceptance pending |
 | Figures 1.1–1.2 | Internal roles and digitized manual workflow | Operations guide and architecture |
 | Figures 2.1–2.3 | Role permissions, relational schema and data flow | Permission tests and migrations |
 | Figures 3.1 and 4.1–4.2 | Local architecture, input/process/output and technology stack | Build and architecture guide |
 | Figures 5.1–5.4 | Iterative development, tests and acceptance scenarios | Testing guide and recorded results |
 | Figures 6.1–6.2 | Release milestones and role training | Operations guide |
 
-The manuscript's official cloud deployment and real-world user evaluation remain future milestones. Local test results do not establish live Gemini quality, Canva compatibility or MCC acceptance.
+Cloud deployment is complete. Real-world user evaluation remains outstanding. Local test results do not establish live Gemini quality, Canva compatibility or MCC acceptance.

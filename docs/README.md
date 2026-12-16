@@ -7,4 +7,4 @@ The application is a standalone, local-first retreat operations workspace. See t
 - [Operations and training](operations.md)
 - [Testing and evaluation](testing.md)
 - [Local defense walkthrough](defense.md)
-- [Future deployment](deployment.md)
+- [Hosted deployment](deployment.md)

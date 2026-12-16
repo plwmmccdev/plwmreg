@@ -11,3 +11,20 @@ test-results/
 .local/
 .playwright-cli/
 output/playwright/
+
+# Private working data and generated artifacts
+*.dump
+*.backup
+*.sql.gz
+*.xlsx
+*.xls
+*.csv
+*.key
+*.p12
+*.pfx
+*.pem
+*.local.json
+.vercel/
+backups/
+exports/
+playwright/.auth/

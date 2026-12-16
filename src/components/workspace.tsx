@@ -159,7 +159,8 @@ export default function Workspace({
         </nav>
         <div className="sidebar-bottom">
           <div className="local-indicator">
-            <Radio size={16} /> Local workspace
+            <Radio size={16} />{" "}
+            {user.localTestAccess ? "Local test workspace" : "Staff workspace"}
           </div>
           <div className="sidebar-foot">
             {boot?.settings.organization_name || "Manila Central Church"} · PLWM

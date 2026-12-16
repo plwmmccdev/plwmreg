@@ -11,6 +11,6 @@ Use **Start REG Demo.cmd** and the **Testing as** role selector while local test
 7. Use Receiving to mark attendance or add a walk-in. Use Payment to record a partial collection and confirm an applicable voucher.
 8. Return to Overall In-Charge. Show synchronized counts, generate headcount and billing reports, and save a snapshot.
 9. Demonstrate a denied administrative request with a restricted account. Show audit history as Dev Admin.
-10. Present automated test evidence, the matching calibration method, the local limitations and the deferred deployment checklist.
+10. Present automated test evidence, the matching calibration method, the local limitations and the hosted verification checklist.
 
 The AI review screen labels local simulation. A real Gemini demonstration requires authorized credentials and a separately verified run. Actual Canva layout compatibility and staff acceptance must be demonstrated with the authorized tools and participants when available.

@@ -1,12 +1,16 @@
-# MCC Retreat Operations — REG
+# PLWMREG
 
-A standalone, local-first registration and management application for the Manila Central Church Registration Team. The app uses Next.js, React, PostgreSQL, NextAuth.js and server-side Excel processing. Development data is synthetic. No public hosting, cloud database or official accounts have been created.
+Manila Central Church staff use PLWMREG to manage retreat registrations, attendance, lodging, payment records, nametags and meal stubs. The application runs on Next.js and PostgreSQL.
+
+[Staff sign-in](https://plwmreg.vercel.app/login) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
+The website and source repository are public. Operational records require an authorized staff account. Please use synthetic data for development, demonstrations and issue reports.
 
 ## Open REG on Windows
 
-The working repository is `C:\Users\mab dental\source\REG`. The original manuscript and reference workbook remain unchanged.
-
 Prerequisites are Node.js 22 or later, npm, Git and PostgreSQL 18 command-line tools installed at `C:\Program Files\PostgreSQL\18\bin`.
+
+From a fresh checkout, run `npm ci` in the project directory. The launchers use a separate PostgreSQL cluster for development, demo and UAT.
 
 1. Double-click **Start REG.cmd** for the development workspace at [localhost:3000](http://localhost:3000).
 2. For a separate demonstration workspace, use **Start REG Demo.cmd** at [localhost:3100](http://localhost:3100). The first launch builds the optimized application.
@@ -18,7 +22,7 @@ The launcher checks the dedicated database, applies migrations, seeds an empty l
 
 ## Local test access
 
-This installation currently has password-free local test access enabled. Open REG and use **Testing as** to switch between all nine roles. Each role still receives its own permissions. The bypass is restricted to the dedicated loopback REG databases.
+Local test access is optional. For a synthetic local database only, set `REG_LOCAL_TEST_ACCESS=1` in `.env.local` and restart REG. Use **Testing as** to switch between all nine roles. Each role still receives its own permissions. The bypass is restricted to the dedicated loopback REG databases.
 
 For independent tabs, open a direct link such as [Receiving](http://localhost:3100/?role=receiving) or [Payment](http://localhost:3100/?role=payment). The same `?role=` values work on port 3000 and 3200. Each tab retains its own role.
 
@@ -65,8 +69,12 @@ The local scheduler is enabled by the development launcher. At 07:00 Manila time
 - Live dashboard refresh, reporting, audit history, report snapshots and batch closure
 - Local backups, restore verification, training guidance and manuscript traceability
 
-The core workflow runs without internet after dependencies are installed. Real Gemini requests, external Canva Bulk Create verification and official hosting remain pending authorized accounts. The application defaults to simulation and sends no participant data to an external AI service. No payment transactions are processed.
+The core workflow runs without internet after dependencies are installed. Live Gemini evaluation and official Canva Bulk Create verification remain outstanding. The application defaults to simulation and sends no participant data to an external AI service. No payment transactions are processed.
 
 ## Documentation
 
-See [the documentation index](docs/README.md) for architecture, role workflows, test evidence, manuscript coverage and deferred deployment. All sample data in the local databases is synthetic. Do not put actual participant records or credentials in Git.
+See [the documentation index](docs/README.md) for architecture, role workflows, test evidence, manuscript coverage and deployment. All sample data in the local databases is synthetic. Do not put actual participant records or credentials in Git.
+
+## License
+
+Project code is distributed under the [MIT License](LICENSE). Third-party dependencies retain their own licenses. The license grants no rights to the PLWM or MCC names, logos or trademarks.

@@ -16,7 +16,7 @@
 
 Automated tests cover selected database, calculation, authorization and browser scenarios. They do not establish full manuscript acceptance. The local password-free role selector is enabled for testing and must be disabled in any hosted environment.
 
-Live Gemini evaluation, official Canva Bulk Create verification, approved fee and lodging rules, independent research datasets, staff Beta testing and MCC acceptance remain outstanding. No hosted database, repository or public deployment is created by these changes.
+Live Gemini evaluation, official Canva Bulk Create verification, approved fee and lodging rules, independent research datasets, staff Beta testing and MCC acceptance remain outstanding. The public repository and live deployment are listed in [Resource names](resource-names.md).
 
 ## Hosted handover
 

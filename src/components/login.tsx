@@ -29,7 +29,9 @@ export default function Login() {
         router.refresh();
       }
     } catch {
-      setError("The local server could not be reached.");
+      setError(
+        "Unable to reach the server. Check your connection and try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -67,7 +69,7 @@ export default function Login() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="staff@reg.test"
+              placeholder="Enter your staff email"
             />
           </label>
           <label>
@@ -90,8 +92,7 @@ export default function Login() {
             <ArrowRight size={17} />
           </button>
           <div className="login-note">
-            <ShieldCheck size={16} /> Authorized staff access · Local
-            environment
+            <ShieldCheck size={16} /> Authorized staff access
           </div>
         </form>
       </section>
