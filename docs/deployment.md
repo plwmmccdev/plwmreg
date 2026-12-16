@@ -1,6 +1,6 @@
 # Future deployment
 
-Deployment remains deferred until a dedicated hosted database and private repository are provisioned and the operational environment is approved. Account access alone does not establish production acceptance.
+The application is live at [plwmreg.vercel.app](https://plwmreg.vercel.app), with a dedicated Supabase project in the PLWM organization. The hosted database starts without participant records. A public GitHub repository and Render service have not been created. Operational acceptance and live Gemini and Canva verification remain outstanding.
 
 1. Disable `REG_LOCAL_TEST_ACCESS` and verify that normal authentication is enforced. Review the release, privacy requirements, retention policy, backups and recovery responsibilities.
 2. Create an official private repository and review the source for credentials before any push.
