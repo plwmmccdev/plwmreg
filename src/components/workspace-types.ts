@@ -1,4 +1,4 @@
-import type { Role } from "@/lib/domain";
+import { roles, type Role } from "@/lib/domain";
 export type Row = Record<string, any>;
 export type Batch = {
   id: string;
@@ -27,8 +27,16 @@ export type Boot = {
   }[];
   role: Role;
 };
+function withTestRole(init?: RequestInit): RequestInit {
+  const h = new Headers(init?.headers);
+  if (typeof window !== "undefined" && window.location.pathname === "/") {
+    const role = new URLSearchParams(window.location.search).get("role");
+    if (roles.includes(role as Role)) h.set("x-reg-test-role", role!);
+  }
+  return { ...init, headers: h };
+}
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, { ...init, cache: "no-store" });
+  const r = await fetch(path, { ...withTestRole(init), cache: "no-store" });
   const data = await r.json();
   if (!r.ok) throw Error(data.error || "The request could not be completed.");
   return data as T;
@@ -47,13 +55,15 @@ export async function download(
 ) {
   const r = await fetch(
     path,
-    body
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : undefined,
+    withTestRole(
+      body
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : undefined,
+    ),
   );
   if (!r.ok) {
     const d = await r.json();

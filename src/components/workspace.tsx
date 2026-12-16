@@ -57,6 +57,10 @@ export default function Workspace({
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState("");
   async function switchTestRole(role: Role) {
+    if (new URLSearchParams(window.location.search).has("role")) {
+      router.push("/?role=" + encodeURIComponent(role));
+      return;
+    }
     setSwitching(true);
     setSwitchError("");
     try {

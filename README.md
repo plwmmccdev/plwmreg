@@ -20,6 +20,8 @@ The launcher checks the dedicated database, applies migrations, seeds an empty l
 
 This installation currently has password-free local test access enabled. Open REG and use **Testing as** to switch between all nine roles. Each role still receives its own permissions. The bypass is restricted to the dedicated loopback REG databases.
 
+For independent tabs, open a direct link such as [Receiving](http://localhost:3100/?role=receiving) or [Payment](http://localhost:3100/?role=payment). The same `?role=` values work on port 3000 and 3200. Each tab retains its own role.
+
 To restore normal sign-in, set `REG_LOCAL_TEST_ACCESS=0` in `.env.local`, rebuild the optimized application and restart the REG servers. Never enable this setting on a shared or publicly accessible deployment.
 
 ## Local accounts

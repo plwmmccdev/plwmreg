@@ -41,14 +41,12 @@ test("encoding can inspect and map a synthetic workbook", async ({ page }) => {
     "Registration list",
   );
   const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "synthetic.xlsx",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      buffer,
-    });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "synthetic.xlsx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer,
+  });
   await page.getByRole("button", { name: "Continue to mapping" }).click();
   await expect(
     page.getByRole("heading", { name: "Map workbook columns" }),
