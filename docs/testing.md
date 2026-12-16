@@ -4,7 +4,7 @@
 
 Run `npm test` to prepare the isolated `reg_testing` database and execute Vitest. The test configuration checks the database name before running workflow tests. Run `npm run test:e2e` for Chrome browser checks and `npm run lint`, `npm run typecheck` and `npm run build` for code checks.
 
-The browser suite signs in to all nine roles, checks access denial, inspects a synthetic Excel workbook, checks mobile navigation and captures a dashboard screenshot under `output/playwright`. It uses the local synthetic password without writing it to a trace. Set `REG_E2E_URL` to check an already running local instance, such as the demo at `http://localhost:3100`.
+The browser suite opens all nine roles through the local test selector when test access is enabled, or signs in when it is disabled. It checks access denial, inspects a synthetic Excel workbook, checks mobile navigation and captures a dashboard screenshot under `output/playwright`. It uses the local synthetic password without writing it to a trace. Set `REG_E2E_URL` to check an already running local instance, such as the demo at `http://localhost:3100`.
 
 ## Workflow scenarios
 

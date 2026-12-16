@@ -2,7 +2,7 @@
 
 Deployment is deferred until MCC provides authorized official accounts and approves the operational environment.
 
-1. Review the release, privacy requirements, retention policy, backups and recovery responsibilities.
+1. Disable `REG_LOCAL_TEST_ACCESS` and verify that normal authentication is enforced. Review the release, privacy requirements, retention policy, backups and recovery responsibilities.
 2. Create an official private repository and review the source for credentials before any push.
 3. Provision the approved managed PostgreSQL database and apply reviewed SQL migrations using a deployment-specific credential.
 4. Configure authentication secrets, HTTPS, official staff accounts and server-side access controls.

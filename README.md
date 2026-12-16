@@ -16,6 +16,12 @@ Prerequisites are Node.js 22 or later, npm, Git and PostgreSQL 18 command-line t
 
 The launcher checks the dedicated database, applies migrations, seeds an empty local database with synthetic data, starts the application on loopback, and opens the browser. An occupied port is reported without stopping another application. If you change code, rebuild before launching an optimized demo or UAT build with `npm run build`.
 
+## Local test access
+
+This installation currently has password-free local test access enabled. Open REG and use **Testing as** to switch between all nine roles. Each role still receives its own permissions. The bypass is restricted to the dedicated loopback REG databases.
+
+To restore normal sign-in, set `REG_LOCAL_TEST_ACCESS=0` in `.env.local`, rebuild the optimized application and restart the REG servers. Never enable this setting on a shared or publicly accessible deployment.
+
 ## Local accounts
 
 The initial accounts are `dev@reg.test`, `overall@reg.test`, `encoding@reg.test`, `receiving@reg.test`, `payment@reg.test`, `lodging@reg.test`, `printing@reg.test`, `prep@reg.test` and `distribution@reg.test`.

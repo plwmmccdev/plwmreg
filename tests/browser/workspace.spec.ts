@@ -1,11 +1,7 @@
 import { test, expect } from "@playwright/test";
-test("staff can sign in and view the operations dashboard", async ({
-  page,
-}) => {
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill("overall@reg.test");
-  await page.getByLabel("Password").fill(process.env.REG_SEED_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+import { enterRole } from "./enter-role";
+test("staff can view the operations dashboard", async ({ page }) => {
+  await enterRole(page, "overall");
   await expect(
     page.getByRole("heading", { name: "Retreat overview" }),
   ).toBeVisible({ timeout: 45000 });
@@ -16,18 +12,9 @@ test("staff can sign in and view the operations dashboard", async ({
     path: "output/playwright/overview.png",
     fullPage: true,
   });
-  await page
-    .getByRole("button", { name: "Reports and billing" })
-    .count()
-    .catch(() => 0);
 });
-test("receiving sees its station and cannot access account administration", async ({
-  page,
-}) => {
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill("receiving@reg.test");
-  await page.getByLabel("Password").fill(process.env.REG_SEED_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+test("receiving cannot access account administration", async ({ page }) => {
+  await enterRole(page, "receiving");
   await expect(
     page.getByRole("heading", { name: "Attendance station" }),
   ).toBeVisible({ timeout: 45000 });

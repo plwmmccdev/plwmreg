@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import * as XLSX from "xlsx";
-const homes = [
+import { enterRole } from "./enter-role";
+import type { Role } from "../../src/lib/domain";
+const homes: [Role, string][] = [
   ["dev", "Retreat overview"],
   ["encoding", "Participant Masterfile"],
   ["payment", "Payment station"],
@@ -11,22 +13,18 @@ const homes = [
 ];
 for (const [role, heading] of homes)
   test(role + " opens its assigned workspace", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("Email address").fill(role + "@reg.test");
-    await page.getByLabel("Password").fill(process.env.REG_SEED_PASSWORD!);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await enterRole(page, role);
     await expect(
       page.getByRole("heading", { name: heading, exact: true }),
     ).toBeVisible({ timeout: 45000 });
     await expect(
-      page.getByRole("button", { name: "Change password" }),
+      page
+        .getByLabel("Test role")
+        .or(page.getByRole("button", { name: "Change password" })),
     ).toBeVisible();
   });
 test("encoding can inspect and map a synthetic workbook", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill("encoding@reg.test");
-  await page.getByLabel("Password").fill(process.env.REG_SEED_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await enterRole(page, "encoding");
   await expect(
     page.getByRole("heading", { name: "Participant Masterfile" }),
   ).toBeVisible({ timeout: 45000 });
@@ -60,10 +58,7 @@ test("encoding can inspect and map a synthetic workbook", async ({ page }) => {
 });
 test("navigation remains usable at mobile width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill("overall@reg.test");
-  await page.getByLabel("Password").fill(process.env.REG_SEED_PASSWORD!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await enterRole(page, "overall");
   await expect(
     page.getByRole("heading", { name: "Retreat overview" }),
   ).toBeVisible({ timeout: 45000 });

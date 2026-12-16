@@ -5,6 +5,8 @@ import { z } from "zod";
 import { pool } from "@/lib/db";
 import { roles, type Role } from "@/lib/domain";
 import type { DefaultSession } from "next-auth";
+import { cookies } from "next/headers";
+import { localRoleCookie, localRole, localTestEnabled } from "@/lib/local-test";
 declare module "next-auth" {
   interface Session {
     user: DefaultSession["user"] & { id: string; role: Role; version: number };
@@ -92,6 +94,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
 });
 export async function currentUser() {
+  if (localTestEnabled()) {
+    const role = localRole((await cookies()).get(localRoleCookie)?.value);
+    const result = await pool.query(
+      "SELECT id,name,email,role FROM app_users WHERE role=$1 AND active ORDER BY (email=$2) DESC,created_at LIMIT 1",
+      [role, role + "@reg.test"],
+    );
+    const u = result.rows[0];
+    if (!u) return null;
+    return {
+      id: u.id as string,
+      name: u.name as string,
+      email: u.email as string,
+      role: u.role as Role,
+      localTestAccess: true,
+    };
+  }
   const session = await auth();
   if (!session?.user?.id) return null;
   const r = await pool.query(

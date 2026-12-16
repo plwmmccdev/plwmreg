@@ -1,6 +1,6 @@
 # Local defense walkthrough
 
-Use **Start REG Demo.cmd** and the synthetic staff accounts in the root README. Keep the demo database separate from development and UAT.
+Use **Start REG Demo.cmd** and the **Testing as** role selector while local test access is enabled. The root README explains how to restore sign-in. Keep the demo database separate from development and UAT.
 
 1. Sign in as Overall In-Charge. Show the selected batch, live counts, church breakdown and collection overview.
 2. Sign in as Encoding. Open Excel submissions, select a synthetic workbook, map its columns, review a duplicate or invalid row, then commit.

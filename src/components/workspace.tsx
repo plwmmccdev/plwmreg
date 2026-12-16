@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   UsersRound,
@@ -22,7 +23,7 @@ import {
   KeyRound,
   ShieldCheck,
 } from "lucide-react";
-import { navItems, roleHome, roleNames, type Role } from "@/lib/domain";
+import { navItems, roleHome, roleNames, roles, type Role } from "@/lib/domain";
 import Stations from "./stations";
 import { api, post, type Boot } from "./workspace-types";
 import { Modal } from "./ui";
@@ -44,8 +45,29 @@ const icons: Record<string, typeof LayoutDashboard> = {
 export default function Workspace({
   user,
 }: {
-  user: { id: string; name: string; email: string; role: Role };
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: Role;
+    localTestAccess?: boolean;
+  };
 }) {
+  const router = useRouter();
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState("");
+  async function switchTestRole(role: Role) {
+    setSwitching(true);
+    setSwitchError("");
+    try {
+      await post("/api/local-role", { role });
+      router.refresh();
+    } catch (e) {
+      setSwitchError((e as Error).message);
+    } finally {
+      setSwitching(false);
+    }
+  }
   const [boot, setBoot] = useState<Boot>();
   const [batch, setBatch] = useState("");
   const [view, setView] = useState(roleHome[user.role]);
@@ -172,35 +194,60 @@ export default function Workspace({
               <ChevronDown size={15} />
             </label>
             <div className="user-menu">
-              <div className="avatar">
-                {user.name
-                  .split(/[ /]+/)
-                  .filter(Boolean)
-                  .slice(0, 2)
-                  .map((s) => s[0])
-                  .join("")
-                  .toUpperCase()}
-              </div>
-              <div className="user-label">
-                <strong>{roleNames[user.role]}</strong>
-                <small>Staff account</small>
-              </div>
-              <button
-                className="icon-button"
-                aria-label="Change password"
-                title="Change password"
-                onClick={() => setPasswordOpen(true)}
-              >
-                <KeyRound size={17} />
-              </button>
-              <button
-                className="icon-button"
-                aria-label="Sign out"
-                title="Sign out"
-                onClick={() => signOut({ redirectTo: "/login" })}
-              >
-                <LogOut size={18} />
-              </button>
+              {user.localTestAccess ? (
+                <label className="batch-select test-role">
+                  <span>Testing as</span>
+                  <select
+                    aria-label="Test role"
+                    value={user.role}
+                    disabled={switching}
+                    onChange={(e) => switchTestRole(e.target.value as Role)}
+                  >
+                    {roles.map((role) => (
+                      <option key={role} value={role}>
+                        {roleNames[role]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <>
+                  <div className="avatar">
+                    {user.name
+                      .split(/[ /]+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((s) => s[0])
+                      .join("")
+                      .toUpperCase()}
+                  </div>
+                  <div className="user-label">
+                    <strong>{roleNames[user.role]}</strong>
+                    <small>Staff account</small>
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label="Change password"
+                    title="Change password"
+                    onClick={() => setPasswordOpen(true)}
+                  >
+                    <KeyRound size={17} />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label="Sign out"
+                    title="Sign out"
+                    onClick={() => signOut({ redirectTo: "/login" })}
+                  >
+                    <LogOut size={18} />
+                  </button>
+                </>
+              )}
+              {switchError && (
+                <span role="alert" className="test-role-error">
+                  {switchError}
+                </span>
+              )}
             </div>
           </div>
         </header>

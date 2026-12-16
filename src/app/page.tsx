@@ -5,5 +5,5 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const user = await currentUser();
   if (!user) redirect("/login");
-  return <Workspace user={user} />;
+  return <Workspace key={user.id + ":" + user.role} user={user} />;
 }

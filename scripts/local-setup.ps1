@@ -27,7 +27,7 @@ if (!(Test-Path (Join-Path $cluster 'PG_VERSION'))) {
  $appPassword = New-RegSecret
  $authSecret = New-RegSecret
  $seedPassword = New-RegSecret
- $lines = @("DATABASE_URL=postgresql://reg_app:${appPassword}@127.0.0.1:55432/reg_development","REG_APP_PASSWORD=$appPassword","AUTH_SECRET=$authSecret","AUTH_URL=http://localhost:3000","REG_SEED_PASSWORD=$seedPassword","REG_AI_MODE=simulation")
+ $lines = @("DATABASE_URL=postgresql://reg_app:${appPassword}@127.0.0.1:55432/reg_development","REG_APP_PASSWORD=$appPassword","AUTH_SECRET=$authSecret","AUTH_URL=http://localhost:3000","REG_SEED_PASSWORD=$seedPassword","REG_AI_MODE=simulation","REG_LOCAL_TEST_ACCESS=0")
  [IO.File]::WriteAllLines($envFile,$lines,(New-Object Text.UTF8Encoding($false)))
 } else {
  if (!(Test-Path $ownerFile) -or !(Test-Path $envFile)) { throw 'Local credentials are missing. Preserve the existing cluster and recover its credentials.' }

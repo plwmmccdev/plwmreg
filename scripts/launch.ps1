@@ -25,7 +25,7 @@ function Test-RegReady([int]$Port) {
   $bytes=[Text.Encoding]::ASCII.GetBytes("GET /login HTTP/1.1`r`nHost: localhost:$Port`r`nConnection: close`r`n`r`n")
   $stream.Write($bytes,0,$bytes.Length)
   $reader=New-Object System.IO.StreamReader($stream)
-  return ($reader.ReadLine() -match '^HTTP/1\.[01] 200')
+  return ($reader.ReadLine() -match '^HTTP/1\.[01] (200|307|308)')
  }catch{return $false}finally{$client.Dispose()}
 }
 $ready=$false
