@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import Fuse from "fuse.js";
-import natural from "natural";
-const { LevenshteinDistance } = natural;
+import distance from "natural/lib/natural/distance/levenshtein_distance.js";
+const { LevenshteinDistance } = distance;
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { categories, normalizeCategory, normalizedName } from "./domain";
